@@ -296,11 +296,12 @@ class ReminderBot(discord.Client):
                 await self._puppet(interaction, 內容, 回覆, 圖片)
 
         @group.command(name="says", description=f"{self.config.name}拿 {who} 的圖回覆某則訊息")
-        @app_commands.describe(圖片="換一張圖（不放就用預設的）", 訊息="要回的訊息連結（不填就回頻道裡最新一則別人的訊息）",
+        @app_commands.describe(圖片="附一張圖（不放就不附）" if puppet else "換一張圖（不放就用預設的）",
+                               訊息="要回的訊息連結（不填就" + ("直接貼、不回覆人）" if puppet else "回頻道裡最新一則別人的訊息）"),
                                文字="順便說一句")
         async def says_cmd(interaction: discord.Interaction, 圖片: discord.Attachment | None = None,
                            訊息: str = "", 文字: str = ""):
-            await self._stark(interaction, None, 圖片, 訊息, 文字)
+            await self._stark(interaction, None, 圖片, 訊息, 文字, reply_latest=not puppet, default_image=not puppet)
         self.tree.add_command(group)
 
         @self.tree.context_menu(name=f"{who} says")
@@ -337,8 +338,10 @@ class ReminderBot(discord.Client):
         await interaction.followup.send("👌", ephemeral=True)
 
     async def _stark(self, interaction: discord.Interaction, target: discord.Message | None,
-                     upload: discord.Attachment | None = None, link: str = "", text: str = ""):
-        """右鍵選單直接拿到那則訊息；/stark says 用連結找，沒給就找頻道裡最新一則別人的訊息。"""
+                     upload: discord.Attachment | None = None, link: str = "", text: str = "",
+                     reply_latest: bool = True, default_image: bool = True):
+        """右鍵選單直接拿到那則訊息；/xxx says 用連結找。沒給連結：reply_latest 就回頻道裡最新一則別人的訊息，
+        不然（蔣寶）直接貼、不回覆人。"""
         if upload and not (upload.content_type or "").startswith("image/"):
             await interaction.response.send_message("要放圖片喔。", ephemeral=True)
             return
@@ -351,14 +354,16 @@ class ReminderBot(discord.Client):
                 target = await ch.fetch_message(int(ids[-1])) if ids else None
             except (discord.HTTPException, ValueError):
                 target = None
-        if target is None and not link.strip() and channel is not None:
+        plain = target is None and not link.strip() and not reply_latest
+        if target is None and not link.strip() and channel is not None and reply_latest:
             async for m in channel.history(limit=30):
                 if m.author.id not in (interaction.user.id, self.user.id) and m.type == discord.MessageType.default:
                     target = m
                     break
         actions = self.core.slash("stark", to_user(interaction.user), self.now(),
                                   target.channel.id if target else interaction.channel_id or 0, text,
-                                  target_id=target.id if target else None)
+                                  target_id=target.id if target else (0 if plain else None),
+                                  gallery_image=default_image, has_upload=upload is not None)
         for a in actions:
             if a.ephemeral:
                 await interaction.followup.send(self.emo(a.text, interaction.guild), ephemeral=True)
@@ -367,8 +372,13 @@ class ReminderBot(discord.Client):
             if file is None and (p := images.path_of(images.folder(self.config.db_path), self.core.resolve_image(a.image))):
                 file = discord.File(p)
             kwargs = {"file": file} if file else {}
-            await target.reply(self.emo(a.text, target.guild) or None, mention_author=False, allowed_mentions=NO_PINGS,
-                               **kwargs)
+            if plain:
+                msg = await channel.send(self.emo(a.text, getattr(channel, "guild", None)) or None,
+                                         allowed_mentions=NO_PINGS, **kwargs)
+            else:
+                msg = await target.reply(self.emo(a.text, target.guild) or None, mention_author=False,
+                                         allowed_mentions=NO_PINGS, **kwargs)
+            remember_depth(msg.id, 1)
 
     async def _slash(self, interaction: discord.Interaction, name: str, arg: str = ""):
         actions = self.core.slash(name, to_user(interaction.user), self.now(), interaction.channel_id or 0, arg,

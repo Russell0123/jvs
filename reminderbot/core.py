@@ -655,7 +655,8 @@ class Assistant:
         return f"{group}/{rng.choice(imgs)}"
 
     def slash(self, name: str, user: User, now: datetime, channel_id: int, arg: str = "",
-              settings_url: str = "", target_id: int | None = None) -> list:
+              settings_url: str = "", target_id: int | None = None, gallery_image: bool = True,
+              has_upload: bool = False) -> list:
         """/ 指令：誰都能用，回覆只有本人看得到（Stark says 除外，它會公開回覆 target_id 那則訊息）。"""
         s = self.store.settings()
         rng = random.Random(int(now.timestamp()))
@@ -663,13 +664,14 @@ class Assistant:
         def say_(text, buttons=None):
             return [Send(channel_id, text, buttons or [], ephemeral=True)]
         if name == "stark":
-            if not target_id:
-                return say_("找不到要回的訊息。")
-            imgs = self.images("stark")
-            image = f"stark/{rng.choice(imgs)}" if imgs else self.says_fallback
-            if not image and not arg:
-                return say_("還沒有圖，先到設定網頁「預設回覆」最下面的 says 圖庫上傳一張。")
-            return [Send(channel_id, arg[:2000], reply_to=target_id, image=image), *say_("👌")]
+            if target_id is None:
+                return say_("找不到要回的訊息。")         # target_id = 0：不回覆誰，直接貼
+            imgs = self.images("stark") if gallery_image else []
+            image = f"stark/{rng.choice(imgs)}" if imgs else (self.says_fallback if gallery_image else "")
+            if not image and not arg and not has_upload:
+                return say_("還沒有圖，先到設定網頁「預設回覆」最下面的 says 圖庫上傳一張。" if gallery_image
+                            else "要填文字或放一張圖。")
+            return [Send(channel_id, arg[:2000], reply_to=target_id or None, image=image), *say_("👌")]
         if name == "purge":
             code = purge_scope(arg, now) if arg.strip() else "all"
             if code == "all" and arg.strip() and not re.search(r"全|所有|整個|清空|清光", arg):

@@ -517,3 +517,37 @@ async def test_puppet_say():
     store.save_settings({"puppet_anyone": True})
     await botmod.ReminderBot._puppet(me, inter(8), "我也可以")
     assert public[-1][0] == "我也可以"
+
+
+async def test_jbao_says_without_link_posts_plain():
+    from reminderbot import bot as botmod
+    core, store = jbao_core()
+    core.says_fallback = ""
+    core.set_images("stark", ["j.png"])
+    pub, _ = core.slash("stark", ME, NOW, 1, target_id=0)                  # 0 = 不回覆誰
+    assert pub.reply_to is None and pub.image == "stark/j.png"
+    pub, _ = core.slash("stark", ME, NOW, 1, arg="嗨", target_id=0, gallery_image=False)   # 蔣寶：不放圖就不附
+    assert pub.image == "" and pub.text == "嗨"
+    [err] = core.slash("stark", ME, NOW, 1, target_id=0, gallery_image=False)
+    assert err.ephemeral and "要填文字或放一張圖" in err.text
+    sent = []
+
+    async def send(text=None, **kw):
+        sent.append(("send", text))
+        return SimpleNamespace(id=7001)
+
+    async def history(limit=30):
+        raise AssertionError("不該去找最新一則訊息")
+        yield
+
+    async def respond(*a, **kw):
+        pass
+    channel = SimpleNamespace(send=send, history=history, guild=None)
+    inter = SimpleNamespace(user=SimpleNamespace(id=7, display_name="我", name="me", roles=[]), channel=channel,
+                            channel_id=1, guild=None,
+                            response=SimpleNamespace(defer=respond, send_message=respond),
+                            followup=SimpleNamespace(send=respond))
+    me = SimpleNamespace(core=core, config=SimpleNamespace(db_path="/nonexistent/jbao.db"), now=lambda: NOW,
+                         emo=lambda t, g=None: t, user=SimpleNamespace(id=555))
+    await botmod.ReminderBot._stark(me, inter, None, None, "", "市民朋友好", reply_latest=False, default_image=False)
+    assert sent == [("send", "市民朋友好")] and botmod.DEPTH[7001] == 1
