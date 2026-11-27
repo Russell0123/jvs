@@ -472,3 +472,48 @@ async def test_rename_member_adapter():
     await ReminderBot._rename(fake, Rename(1, "蔣萬安", user_id=8), SimpleNamespace(guild=guild))
     await ReminderBot._rename(fake, Rename(1, "蔣市長"), SimpleNamespace(guild=guild))
     assert edits == [("member", "蔣萬安"), ("me", "蔣市長")]
+
+
+async def test_puppet_say():
+    """/jbao 說：只回叫的人一句確認，再用一般訊息講出來（看不到是誰叫的）；預設只有主人能用。"""
+    from reminderbot import bot as botmod
+    core, store = jbao_core()
+    private, public = [], []
+
+    async def respond(text=None, ephemeral=False, **kw):
+        private.append((text, ephemeral))
+
+    async def defer(**kw):
+        pass
+
+    async def send(text=None, **kw):
+        public.append((text, kw.get("allowed_mentions"), "reply" if kw.get("_reply") else "send"))
+        return SimpleNamespace(id=9001)
+
+    async def reply(text=None, **kw):
+        public.append((text, kw.get("allowed_mentions"), "reply"))
+        return SimpleNamespace(id=9002)
+    target = SimpleNamespace(reply=reply)
+
+    async def fetch_message(mid):
+        return target
+    channel = SimpleNamespace(send=send, guild=None, fetch_message=fetch_message)
+
+    async def get_channel(cid):
+        return channel
+
+    def inter(uid):
+        return SimpleNamespace(user=SimpleNamespace(id=uid), channel=channel,
+                               response=SimpleNamespace(send_message=respond, defer=defer),
+                               followup=SimpleNamespace(send=respond))
+    me = SimpleNamespace(config=SimpleNamespace(owner_id=7), store=store, emo=lambda t, g=None: t, _channel=get_channel)
+    await botmod.ReminderBot._puppet(me, inter(8), "大家好")                      # 別人：預設不行
+    assert private[-1] == ("只有主人可以用。", True) and not public
+    await botmod.ReminderBot._puppet(me, inter(7), "台北不會讓市民失望 @everyone")
+    assert public[-1][0] == "台北不會讓市民失望 @everyone" and public[-1][1] == botmod.NO_PINGS
+    assert private[-1] == ("👌", True) and botmod.DEPTH[9001] == 1                # 跟蔣寶自己講的一樣會觸發別人
+    await botmod.ReminderBot._puppet(me, inter(7), "收到", "https://discord.com/channels/1/111111111111111111/222222222222222222")
+    assert public[-1] == ("收到", botmod.NO_PINGS, "reply")
+    store.save_settings({"puppet_anyone": True})
+    await botmod.ReminderBot._puppet(me, inter(8), "我也可以")
+    assert public[-1][0] == "我也可以"

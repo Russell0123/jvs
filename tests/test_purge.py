@@ -135,7 +135,7 @@ def test_scope_phrasings():
              "清空半小時內的訊息": "近 30 分鐘", "清空一個月內的訊息": "近 30 天", "清空這個頻道": "所有"}
     for text, label in cases.items():
         code = purge_scope(text, now)
-        assert code and purge_label(code, TZ).replace(now.strftime("%m/%d"), "今天") == label, (text, code)
+        assert code and purge_label(code, TZ, now) == label, (text, code)
     assert purge_scope("清空 12345 的訊息", now) is None                    # 有數字但看不懂：不要當成全部
 
 

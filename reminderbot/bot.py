@@ -211,7 +211,7 @@ class ReminderBot(discord.Client):
                 async def add_menu(interaction: discord.Interaction, message: discord.Message):
                     await self._add_to_gallery(interaction, message)
             else:
-                self._setup_says(self.config.key, self.config.key.capitalize())    # 蔣寶：只有 /jbao says
+                self._setup_says(self.config.key, self.config.key.capitalize(), puppet=True)   # 蔣寶：/jbao says、/jbao 說
             return
 
         @self.tree.command(name="說明", description="看賈維斯會做什麼")
@@ -284,9 +284,16 @@ class ReminderBot(discord.Client):
             parts.append(f"{bad} 張加不了：超過 8MB 或不是 png／jpg／gif／webp。")
         await interaction.followup.send("".join(parts), ephemeral=True)
 
-    def _setup_says(self, cmd: str, who: str):
-        """/<cmd> says 和右鍵選單「<who> says」：用 says 圖庫的圖回覆某則訊息。"""
+    def _setup_says(self, cmd: str, who: str, puppet: bool = False):
+        """/<cmd> says 和右鍵選單「<who> says」：用 says 圖庫的圖回覆某則訊息。puppet：多一個 /<cmd> 說。"""
         group = app_commands.Group(name=cmd, description=f"{who} 語錄")
+
+        if puppet:
+            @group.command(name="說", description=f"讓{self.config.name}在這個頻道講一句話（別人看不到是誰叫的）")
+            @app_commands.describe(內容="要講的話", 回覆="要回覆的訊息連結（選填）", 圖片="附一張圖（選填）")
+            async def puppet_cmd(interaction: discord.Interaction, 內容: str, 回覆: str = "",
+                                 圖片: discord.Attachment | None = None):
+                await self._puppet(interaction, 內容, 回覆, 圖片)
 
         @group.command(name="says", description=f"{self.config.name}拿 {who} 的圖回覆某則訊息")
         @app_commands.describe(圖片="換一張圖（不放就用預設的）", 訊息="要回的訊息連結（不填就回頻道裡最新一則別人的訊息）",
@@ -299,6 +306,35 @@ class ReminderBot(discord.Client):
         @self.tree.context_menu(name=f"{who} says")
         async def says_menu(interaction: discord.Interaction, message: discord.Message):
             await self._stark(interaction, message)
+
+    async def _puppet(self, interaction: discord.Interaction, text: str, link: str = "",
+                      upload: discord.Attachment | None = None):
+        """/jbao 說：先只回叫的人一句確認（別人看不到），再用一般訊息講出來，頻道裡看不到是誰叫的。"""
+        if interaction.user.id != self.config.owner_id and not self.store.settings()["puppet_anyone"]:
+            return await interaction.response.send_message("只有主人可以用。", ephemeral=True)
+        if upload and not (upload.content_type or "").startswith("image/"):
+            return await interaction.response.send_message("要放圖片喔。", ephemeral=True)
+        await interaction.response.defer(ephemeral=True, thinking=True)
+        channel, target = interaction.channel, None
+        if link.strip():
+            ids = re.findall(r"\d{15,}", link)
+            try:
+                ch = await self._channel(int(ids[-2])) if len(ids) >= 2 else channel
+                target = await ch.fetch_message(int(ids[-1])) if ids else None
+            except (discord.HTTPException, ValueError):
+                target = None
+            if target is None:
+                return await interaction.followup.send("找不到要回覆的那則訊息。", ephemeral=True)
+        kwargs = {"allowed_mentions": NO_PINGS}
+        if upload:
+            kwargs["file"] = discord.File(io.BytesIO(await upload.read()), filename=upload.filename)
+        body = self.emo(text[:2000], getattr(channel, "guild", None)) or None
+        try:
+            msg = await (target.reply(body, mention_author=False, **kwargs) if target else channel.send(body, **kwargs))
+        except discord.HTTPException as e:
+            return await interaction.followup.send(f"送不出去：{e}", ephemeral=True)
+        remember_depth(msg.id, 1)          # 跟蔣寶自己講的一樣：賈維斯、自訂回覆照樣會被觸發
+        await interaction.followup.send("👌", ephemeral=True)
 
     async def _stark(self, interaction: discord.Interaction, target: discord.Message | None,
                      upload: discord.Attachment | None = None, link: str = "", text: str = ""):

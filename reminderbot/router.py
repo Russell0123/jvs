@@ -199,14 +199,14 @@ def purge_scope(text: str, now: datetime | None = None) -> str | None:
     return "all"
 
 
-def purge_label(code: str, tz=None) -> str:
+def purge_label(code: str, tz=None, now: datetime | None = None) -> str:
     if code == "all":
         return "所有"
     if code in ("t", "y", "w", "m"):
         return {"t": "今天", "y": "昨天到現在", "w": "這週", "m": "這個月"}[code]
     if code[0] == "a":
         at = datetime.fromtimestamp(int(code[1:]), tz)
-        today = datetime.now(tz).date()
+        today = (now or datetime.now(tz)).date()
         day = "今天" if at.date() == today else "昨天" if at.date() == today - timedelta(days=1) else at.strftime("%m/%d")
         return f"{day} {at:%H:%M} 之後"
     unit = {"d": "天", "h": "小時", "i": "分鐘", "n": "則"}[code[0]]
