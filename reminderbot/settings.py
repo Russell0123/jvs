@@ -67,7 +67,7 @@ DEFAULTS: dict = {
     "kaomoji_phrases": "(=^･ω･^=)\n(=①ω①=)\n(^・ω・^ )\nฅ^•ﻌ•^ฅ\n(=ↀωↀ=)\n(ﾐゝᆺ・ﾐ)\n/ᐠ｡ꞈ｡ᐟ\\\n(=´ᆺ`=)\n"
                        "ฅ(´・ω・`)ฅ\n(ΦωΦ)\n(=ＴェＴ=)\n(^・x・^)\n(=｀ω´=)\n/ᐠ - ˕ -マ\n(=^ ◡ ^=)",
     "stock_phrases": "雪豹庫存不夠了",
-    "puppet_anyone": False,          # 大家都能用 /jbao 說（不然只有主人）
+    "puppet_anyone": True,           # 大家都能用 /jbao 說（關掉就只有主人）
     "gallery_anyone": True,          # 右鍵選單「加到圖庫」：大家都能加（關掉就只有主人）
     "yesno_phrases": "要\n要啊\n當然要\n再考慮看看\n先不要\n不要好了",
     "greet_phrases": "嘿\n提到我嗎？\n？\n您好\n咪嗚\n{時段}，{名字}\n{時段}～外面{天氣}",
@@ -171,7 +171,7 @@ LABELS = {
     "yesno_phrases": "問要不要的回答",
     "kaomoji_phrases": "每張圖附的貓咪顏文字，一行一個隨機挑",
     "stock_phrases": "圖庫整輪都發過一次時，賈維斯在它的提醒頻道跟主人講的話",
-    "puppet_anyone": "大家都能用 /jbao 說 讓它講話（不然只有主人）",
+    "puppet_anyone": "大家都能用 /jbao 說 讓它講話（關掉就只有主人）",
     "gallery_anyone": "大家都能用右鍵選單把圖加進圖庫（關掉就只有主人）",
     "handoff_phrases": "被叫去做賈維斯會的事時回的話，後面會自動 @賈維斯，然後賈維斯接手。可以用 {任務}，例如「提醒」「天氣」",
     "echo_mode": "應聲之後",
@@ -395,6 +395,7 @@ PROFILE_SEEDS: dict[str, list[dict]] = {
         {"persona": "relay", "respond": True, "feature_reminder": False, "feature_note": False},
         {"echo_enabled": True, "bot_names+": "蔣萬安"},
         {"self_loop": 10},
+        {"puppet_anyone": True},
     ],
 }
 

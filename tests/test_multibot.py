@@ -475,7 +475,7 @@ async def test_rename_member_adapter():
 
 
 async def test_puppet_say():
-    """/jbao 說：只回叫的人一句確認，再用一般訊息講出來（看不到是誰叫的）；預設只有主人能用。"""
+    """/jbao 說：只回叫的人一句確認，再用一般訊息講出來（看不到是誰叫的）；預設大家都能用。"""
     from reminderbot import bot as botmod
     core, store = jbao_core()
     private, public = [], []
@@ -507,14 +507,15 @@ async def test_puppet_say():
                                response=SimpleNamespace(send_message=respond, defer=defer),
                                followup=SimpleNamespace(send=respond))
     me = SimpleNamespace(config=SimpleNamespace(owner_id=7), store=store, emo=lambda t, g=None: t, _channel=get_channel)
-    await botmod.ReminderBot._puppet(me, inter(8), "大家好")                      # 別人：預設不行
+    store.save_settings({"puppet_anyone": False})                                  # 關掉：別人不行
+    await botmod.ReminderBot._puppet(me, inter(8), "大家好")
     assert private[-1] == ("只有主人可以用。", True) and not public
     await botmod.ReminderBot._puppet(me, inter(7), "台北不會讓市民失望 @everyone")
     assert public[-1][0] == "台北不會讓市民失望 @everyone" and public[-1][1] == botmod.NO_PINGS
     assert private[-1] == ("👌", True) and botmod.DEPTH[9001] == 1                # 跟蔣寶自己講的一樣會觸發別人
     await botmod.ReminderBot._puppet(me, inter(7), "收到", "https://discord.com/channels/1/111111111111111111/222222222222222222")
     assert public[-1] == ("收到", botmod.NO_PINGS, "reply")
-    store.save_settings({"puppet_anyone": True})
+    store.save_settings({"puppet_anyone": True})                                   # 預設：大家都能用
     await botmod.ReminderBot._puppet(me, inter(8), "我也可以")
     assert public[-1][0] == "我也可以"
 
@@ -551,3 +552,14 @@ async def test_jbao_says_without_link_posts_plain():
                          emo=lambda t, g=None: t, user=SimpleNamespace(id=555))
     await botmod.ReminderBot._stark(me, inter, None, None, "", "市民朋友好", reply_latest=False, default_image=False)
     assert sent == [("send", "市民朋友好")] and botmod.DEPTH[7001] == 1
+
+
+def test_puppet_open_to_everyone_by_default():
+    core, store = jbao_core()
+    assert store.settings()["puppet_anyone"] is True
+    old = MemoryStore()                                   # 已經存過「只有主人」的舊蔣寶：更新後也打開
+    old.set_meta("_profile", "jbao")
+    old.set_meta("_profile_v", 4)                         # 更新前套到第 4 步
+    old.save_settings({"puppet_anyone": False})
+    seed_profile(old, "jbao")
+    assert old.settings()["puppet_anyone"] is True
