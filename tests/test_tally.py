@@ -105,10 +105,10 @@ async def test_tick_sends_and_stops(monkeypatch):
     store.save_settings({"tally_channel": "42"})
     await botmod.ReminderBot._tally_tick(me)
     assert len(sent) == 1 and "臺北市" in sent[0]
-    clock["t"] += 600
+    clock["t"] += 540
     await botmod.ReminderBot._tally_tick(me)
-    assert len(sent) == 1                                        # 還不到 15 分鐘
-    clock["t"] += 300
+    assert len(sent) == 1                                        # 還不到 10 分鐘
+    clock["t"] += 60
     await botmod.ReminderBot._tally_tick(me)
     assert len(sent) == 2
     d = DATA

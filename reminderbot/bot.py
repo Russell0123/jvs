@@ -291,7 +291,7 @@ class ReminderBot(discord.Client):
         group = app_commands.Group(name=cmd, description=f"{who} 語錄")
 
         if puppet:
-            @group.command(name="開票", description="開票回報：在這個頻道開始或停止（每 15 分鐘報一次）")
+            @group.command(name="開票", description="開票回報：在這個頻道開始或停止（每 10 分鐘報一次）")
             @app_commands.describe(動作="開始、停止，或現在報一次")
             @app_commands.choices(動作=[app_commands.Choice(name="開始", value="start"),
                                        app_commands.Choice(name="停止", value="stop"),

@@ -70,7 +70,7 @@ DEFAULTS: dict = {
     # 期間限定：開票回報（蔣寶）。頻道 ID 填了就開始，每 N 分鐘報一次，全部開完自動停
     "tally_channel": "",
     "tally_counties": "臺北市,桃園市,高雄市",
-    "tally_minutes": 15,
+    "tally_minutes": 10,
     "tally_url": "https://news.pts.org.tw/projects/2026-election/api/public/election/2026/mayors",
     "tally_yahoo": "臺北市=unnwd,桃園市=thVRm,高雄市=zPHdH",
     "puppet_anyone": True,           # 大家都能用 /jbao 說（關掉就只有主人）
@@ -408,6 +408,7 @@ PROFILE_SEEDS: dict[str, list[dict]] = {
         {"echo_enabled": True, "bot_names+": "蔣萬安"},
         {"self_loop": 10},
         {"puppet_anyone": True},
+        {"tally_minutes": 10},
     ],
 }
 
