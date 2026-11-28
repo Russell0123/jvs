@@ -7,6 +7,7 @@ import contextvars
 import io
 import logging
 import re
+import time as time_mod
 from datetime import datetime, timedelta, timezone
 
 import aiohttp
@@ -17,7 +18,8 @@ from discord.ext import tasks
 from . import images, tally, weather
 from .emojis import unicode_emoji
 from .config import Config
-from .core import Assistant, Button, Edit, Handoff, Incoming, NeedWeather, PeerSay, Purge, React, Rename, Send, User
+from .core import (Assistant, Button, Edit, Handoff, Incoming, NeedWeather, PeerSay, Purge, React, Rename, Send, TallyAsk,
+                   User)
 from .rules import seed_rules
 from .settings import seed_profile
 from .store import SqliteStore
@@ -339,15 +341,13 @@ class ReminderBot(discord.Client):
         except Exception:
             log.exception("開票回報失敗")
 
-    async def _tally_tick(self, force: bool = False):
+    async def _tally_fetch(self, wanted: list[str]) -> tuple[dict, dict]:
+        """抓中選會（公視）和 Yahoo 的開票資料；30 秒內重複問就用剛抓的（很多人一起喊「更新」不會一直抓）。"""
         s = self.store.settings()
-        channel_id = str(s.get("tally_channel") or "").strip()
-        if not channel_id.isdigit() or not self.is_ready():
-            return
-        now = int(self.now().timestamp())
-        if not force and now - int(self.store.get_meta("tally_last") or 0) < int(s["tally_minutes"]) * 60:
-            return
-        wanted = tally.counties(s["tally_counties"])
+        key = (tuple(wanted), s["tally_url"], s.get("tally_yahoo", ""))
+        cached = getattr(self, "_tally_cache", None)
+        if cached and cached[0] == key and time_mod.monotonic() - cached[1] < 30:
+            return cached[2]
         charts = {k: v for k, v in tally.yahoo_charts(s.get("tally_yahoo", "")).items()
                   if any(k.startswith(w) or w.startswith(k) for w in wanted)}
         headers = {"User-Agent": "Mozilla/5.0 (jvs bot)"}
@@ -367,6 +367,20 @@ class ReminderBot(discord.Client):
                         yahoo[county] = tally.parse_yahoo(await get(f"https://datawrapper.dwcdn.net/{chart}/{version}/dataset.csv"))
                 except (aiohttp.ClientError, asyncio.TimeoutError, ValueError) as e:
                     log.warning("Yahoo %s 開票資料抓不到：%s", county, e)
+        if data or yahoo:
+            self._tally_cache = (key, time_mod.monotonic(), (data, yahoo))
+        return data, yahoo
+
+    async def _tally_tick(self, force: bool = False):
+        s = self.store.settings()
+        channel_id = str(s.get("tally_channel") or "").strip()
+        if not channel_id.isdigit() or not self.is_ready():
+            return
+        now = int(self.now().timestamp())
+        if not force and now - int(self.store.get_meta("tally_last") or 0) < int(s["tally_minutes"]) * 60:
+            return
+        wanted = tally.counties(s["tally_counties"])
+        data, yahoo = await self._tally_fetch(wanted)
         if not data and not yahoo:
             log.warning("開票資料都抓不到（下一分鐘再試）")
             return
@@ -377,6 +391,17 @@ class ReminderBot(discord.Client):
         if tally.finished(tally.pick(data, wanted)):
             self.store.save_settings({"tally_channel": ""})   # 全部開完：報完最後一次就停
             log.info("開票全部開完，回報停止")
+
+    async def _tally_answer(self, a: TallyAsk, source: discord.Message | None):
+        """有人叫蔣寶「開票／更新」：在那則訊息底下回一則最新開票（有講縣市就只回那幾個）。"""
+        wanted = a.counties or tally.counties(self.store.settings()["tally_counties"])
+        data, yahoo = await self._tally_fetch(wanted)
+        text = tally.report(data, wanted, self.tz, yahoo) if (data or yahoo) else "開票資料現在抓不到，等一下再試。"
+        if source is not None:
+            msg = await source.reply(text, mention_author=False, allowed_mentions=NO_PINGS)
+        else:
+            msg = await (await self._channel(a.channel_id)).send(text, allowed_mentions=NO_PINGS)
+        remember_depth(msg.id, NO_CHAIN_DEPTH)
 
     async def _puppet(self, interaction: discord.Interaction, text: str, link: str = "",
                       upload: discord.Attachment | None = None):
@@ -708,6 +733,8 @@ class ReminderBot(discord.Client):
                     await self._rename(a, source)
                 elif isinstance(a, Handoff):
                     await self._handoff(a, source)
+                elif isinstance(a, TallyAsk):
+                    await self._tally_answer(a, source)
                 elif isinstance(a, PeerSay):
                     peer = self.peers.get(a.to)
                     if peer is not None and peer.is_ready():

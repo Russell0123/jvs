@@ -17,7 +17,7 @@ from datetime import datetime, time, timedelta
 from . import timeparse, weather
 from .router import (REMINDER_RE, Intent, clean_reminder_text, extract_wishes, fuzzy_match, purge_label, purge_scope,
                      route)
-from . import food, rules
+from . import food, rules, tally
 from .settings import (auto_reactions, find_county, nick_rules, phrases, split_pool, topics, wish_acks, wish_lists,
                        wish_verb, yesno_regex)
 
@@ -146,6 +146,14 @@ class Handoff:
     message_id: int
     text: str
     to: str = "jvs"
+
+
+@dataclass
+class TallyAsk:
+    """有人叫蔣寶「開票／更新／刷新」：回一則最新開票（counties 空的＝設定裡那幾個縣市）。"""
+    channel_id: int
+    message_id: int
+    counties: list = field(default_factory=list)
 
 
 @dataclass
@@ -408,6 +416,16 @@ class Assistant:
                                         "rounds": bag.get("rounds", 0) + (0 if left else 1)})
         return name, not left
 
+    def _tally_ask(self, msg: Incoming, s: dict) -> list:
+        if not str(s.get("tally_channel") or "").strip() or msg.from_bot:
+            return []
+        called, text = self._called(msg, s)
+        clean = self._strip_call(text, s) if called else ""
+        if not called or not re.search(tally.ASK_RE, clean):
+            return []
+        self.last_intent = Intent("tally")
+        return [TallyAsk(msg.channel_id, msg.message_id, tally.mentioned_counties(clean))]
+
     def _relay(self, msg: Incoming, now: datetime, s: dict) -> list:
         """只做：自動按表符、改暱稱、自訂回覆、打招呼；叫它交代賈維斯會的事 → 回一句官腔再 @賈維斯，讓賈維斯接手。"""
         self.last_intent = None
@@ -416,6 +434,8 @@ class Assistant:
             if s["echo_mode"] != "add":
                 return out + echo
             out += echo
+        if ask := self._tally_ask(msg, s):            # 開票回報開著時：「蔣寶 開票／更新」「蔣寶花蓮開票」
+            return out + ask
         rule = self._rule_for(msg, now, s)
         if rule and rule["mode"] == "replace":
             self.last_intent = Intent("rule", text=rule["name"])

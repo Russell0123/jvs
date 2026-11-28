@@ -33,7 +33,8 @@ def test_report_counties_and_order():
     i = lines.index("**臺北市**　中選會開票率 10.0%（179／1,790 所）")
     assert lines[i + 1] == "-# 票數來源：中選會"
     assert lines[i + 2] == "🥇 第一名　蔣萬安　120,000 票　57.01%" and lines[i + 3].startswith("🥈 第二名　沈伯洋　90,000 票")
-    assert not lines[i + 4].startswith("🥉") and "第一名" not in text.split("**桃園市**")[1]   # 沒開出票：不排名
+    assert lines[i + 4] == "🥉 第三名　郭璽　500 票　0.24%" and lines[i + 5] == ""          # 只列前三名
+    assert "第一名" not in text.split("**桃園市**")[1]                                    # 沒開出票：不排名
     assert "**桃園市**" in text and "**高雄市**" in text and "宜蘭縣" not in text
     assert "開票結束" not in text
 
@@ -100,12 +101,14 @@ async def test_tick_sends_and_stops(monkeypatch):
     from datetime import datetime
     me = SimpleNamespace(store=store, is_ready=lambda: True, _channel=channel, tz=TZ,
                          now=lambda: datetime.fromtimestamp(clock["t"], TZ))
+    me._tally_fetch = lambda wanted: botmod.ReminderBot._tally_fetch(me, wanted)
     await botmod.ReminderBot._tally_tick(me)
     assert sent == []                                            # 沒設頻道：不報
     store.save_settings({"tally_channel": "42"})
     await botmod.ReminderBot._tally_tick(me)
     assert len(sent) == 1 and "臺北市" in sent[0]
     clock["t"] += 540
+    me._tally_cache = None
     await botmod.ReminderBot._tally_tick(me)
     assert len(sent) == 1                                        # 還不到 10 分鐘
     clock["t"] += 60
@@ -115,6 +118,7 @@ async def test_tick_sends_and_stops(monkeypatch):
     for name in ("臺北市", "桃園市", "高雄市"):
         d = counted(d, name, None, {})
     payload["data"] = d
+    me._tally_cache = None                                       # 不要用 30 秒內的快取
     clock["t"] += 900
     await botmod.ReminderBot._tally_tick(me)
     assert "開票結束" in sent[-1] and store.settings()["tally_channel"] == ""   # 全部開完：自動停
@@ -142,3 +146,53 @@ def test_merge_takes_larger_total():
     assert "-# 票數來源：中選會\n🥇 第一名　蔣萬安　300,000 票" in tally.report(ahead, wanted, TZ, yh)
     only_yahoo = tally.report({}, tally.counties("臺北市"), TZ, yh)    # 公視抓不到：只用 Yahoo
     assert "**臺北市**　開票率 不明\n-# 票數來源：Yahoo" in only_yahoo
+
+
+def test_mentioned_counties():
+    assert tally.mentioned_counties("花蓮市開票") == ["花蓮縣"]
+    assert tally.mentioned_counties("台中跟高雄開票") == ["臺中市", "高雄市"]
+    assert tally.mentioned_counties("新竹開票") == ["新竹市", "新竹縣"]
+    assert tally.mentioned_counties("新竹市開票") == ["新竹市"]
+    assert tally.mentioned_counties("開票") == []
+
+
+def test_chat_asks_for_tally():
+    from datetime import datetime as dt
+
+    from reminderbot.core import Assistant, Incoming, TallyAsk, User
+    from reminderbot.settings import seed_profile
+    from reminderbot.store import MemoryStore
+    store = MemoryStore()
+    seed_profile(store, "jbao")
+    core = Assistant(store, TZ, owner_id=7)
+    now = dt(2026, 11, 28, 17, 0, tzinfo=TZ)
+    ming = User(8, "小明")
+    assert not any(isinstance(a, TallyAsk) for a in core.handle(Incoming(ming, "蔣寶 開票", 1, 5, mentioned=False), now))
+    store.save_settings({"tally_channel": "42"})                        # 開著才會回
+    for t, counties in [("蔣寶 開票", []), ("蔣寶更新", []), ("蔣寶 刷新一下", []), ("蔣寶花蓮市開票", ["花蓮縣"])]:
+        out = core.handle(Incoming(ming, t, 1, 6, mentioned=False), now)
+        [ask] = [a for a in out if isinstance(a, TallyAsk)]
+        assert ask.counties == counties and ask.message_id == 6, t
+    assert core.handle(Incoming(ming, "開票了嗎", 1, 7, mentioned=False), now) == []      # 沒叫蔣寶
+    assert core.handle(Incoming(ming, "蔣寶 開票", 1, 8, mentioned=False, from_bot=True), now) == []   # bot 講的不算
+    store.save_settings({"tally_channel": ""})                          # 你用指令關掉之後就不理
+    assert not any(isinstance(a, TallyAsk) for a in core.handle(Incoming(ming, "蔣寶 開票", 1, 9, mentioned=False), now))
+
+
+async def test_tally_answer_replies():
+    from reminderbot import bot as botmod
+    from reminderbot.core import TallyAsk
+    from reminderbot.store import MemoryStore
+    store = MemoryStore()
+    replies = []
+
+    async def fetch(wanted):
+        return DATA, {"花蓮縣": [{"name": "甲", "tks": 10, "tks_rate": 60.0, "victor_status": "none"},
+                                {"name": "乙", "tks": 5, "tks_rate": 40.0, "victor_status": "none"}]}
+
+    async def reply(text, **kw):
+        replies.append(text)
+        return SimpleNamespace(id=555)
+    me = SimpleNamespace(store=store, tz=TZ, _tally_fetch=fetch)
+    await botmod.ReminderBot._tally_answer(me, TallyAsk(1, 9, ["花蓮縣"]), SimpleNamespace(reply=reply))
+    assert "**花蓮縣**" in replies[0] and "🥇 第一名　甲　10 票" in replies[0] and "臺北市" not in replies[0]

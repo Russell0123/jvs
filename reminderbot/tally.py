@@ -36,6 +36,26 @@ def elected(c: dict) -> bool:
     return str(c.get("victor_status") or "none").lower() not in ("none", "", "0", "false")
 
 
+TOP = 3
+MEDALS = ("🥇 第一名　", "🥈 第二名　", "🥉 第三名　")
+ALL_COUNTIES = ["臺北市", "新北市", "桃園市", "臺中市", "臺南市", "高雄市", "基隆市", "新竹市", "新竹縣", "苗栗縣", "彰化縣",
+                "南投縣", "雲林縣", "嘉義市", "嘉義縣", "屏東縣", "宜蘭縣", "花蓮縣", "臺東縣", "澎湖縣", "金門縣", "連江縣"]
+ASK_RE = r"開票|更新|刷新"
+
+
+def mentioned_counties(text: str) -> list[str]:
+    """「花蓮市開票」「台中」「新竹市跟嘉義」→ 縣市全名。只講「新竹」就新竹市、新竹縣都算。"""
+    t = norm(text)
+    hits = [c for c in ALL_COUNTIES if c in t]
+    for c in hits:
+        t = t.replace(c, " ")
+    t = re.sub(r"(臺北|新北|桃園|臺中|臺南|高雄|基隆|花蓮|臺東|宜蘭|屏東)市", r"\1", t)   # 「花蓮市」→ 花蓮縣
+    for c in ALL_COUNTIES:
+        if c not in hits and c[:-1] in t:
+            hits.append(c)
+    return sorted(hits, key=ALL_COUNTIES.index)
+
+
 def yahoo_charts(raw: str) -> dict[str, str]:
     """「臺北市=unnwd,桃園市=thVRm」→ {臺北市: unnwd}（Yahoo 開票專題裡每個縣市一張 Datawrapper 圖表）。"""
     out = {}
@@ -98,8 +118,8 @@ def report(data: dict, wanted: list[str], tz=None, yahoo: dict | None = None) ->
         lines.append(f"\n**{name}**　{progress}\n-# 票數來源：{src}")
         ranked = sorted(cands, key=lambda c: (-float(c.get("tks_rate") or 0), -(c.get("tks") or 0), c.get("cand_no", 0)))
         counted_any = _total(cands) > 0
-        for i, c in enumerate(ranked):
-            medal = ("🥇 第一名　", "🥈 第二名　")[i] if counted_any and i < 2 else ""   # 還沒開出票就不排名
+        for i, c in enumerate(ranked[:TOP]):
+            medal = MEDALS[i] if counted_any else ""          # 還沒開出票就不排名
             mark = " ✅ 當選" if elected(c) else ""
             lines.append(f"{medal}{c['name']}　{int(c.get('tks') or 0):,} 票　{float(c.get('tks_rate') or 0):.2f}%{mark}")
     if not names:
