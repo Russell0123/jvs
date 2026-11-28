@@ -72,7 +72,8 @@ DEFAULTS: dict = {
     "tally_counties": "臺北市,桃園市,高雄市",
     "tally_minutes": 10,
     "tally_url": "https://news.pts.org.tw/projects/2026-election/api/public/election/2026/mayors",
-    "tally_yahoo": "臺北市=unnwd,桃園市=thVRm,高雄市=zPHdH",
+    # Yahoo 22 縣市開票圖表（Datawrapper 代號，取自 Yahoo 開票專題的嵌入頁）
+    "tally_yahoo": "臺北市=unnwd,新北市=4S1Xm,桃園市=thVRm,臺中市=Y7V9m,臺南市=lSWWG,高雄市=zPHdH,基隆市=jsgT5,新竹市=bOcyI,新竹縣=0EaYx,苗栗縣=BLLJ8,彰化縣=QVGAS,南投縣=RAkcH,雲林縣=R4sFB,嘉義市=ZKMWL,嘉義縣=kXTql,屏東縣=9vTga,宜蘭縣=EmqZ8,花蓮縣=hcIje,臺東縣=ryVCK,澎湖縣=Vr4QP,金門縣=FLtpv,連江縣=Gm1nO",
     "puppet_anyone": True,           # 大家都能用 /jbao 說（關掉就只有主人）
     "gallery_anyone": True,          # 右鍵選單「加到圖庫」：大家都能加（關掉就只有主人）
     "yesno_phrases": "要\n要啊\n當然要\n再考慮看看\n先不要\n不要好了",
@@ -409,6 +410,7 @@ PROFILE_SEEDS: dict[str, list[dict]] = {
         {"self_loop": 10},
         {"puppet_anyone": True},
         {"tally_minutes": 10},
+        {"tally_yahoo": "臺北市=unnwd,新北市=4S1Xm,桃園市=thVRm,臺中市=Y7V9m,臺南市=lSWWG,高雄市=zPHdH,基隆市=jsgT5,新竹市=bOcyI,新竹縣=0EaYx,苗栗縣=BLLJ8,彰化縣=QVGAS,南投縣=RAkcH,雲林縣=R4sFB,嘉義市=ZKMWL,嘉義縣=kXTql,屏東縣=9vTga,宜蘭縣=EmqZ8,花蓮縣=hcIje,臺東縣=ryVCK,澎湖縣=Vr4QP,金門縣=FLtpv,連江縣=Gm1nO"},
     ],
 }
 
