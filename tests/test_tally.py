@@ -28,10 +28,12 @@ def test_report_counties_and_order():
     d = counted(DATA, "臺北市", 179, {"蔣萬安": 120000, "沈伯洋": 90000, "郭璽": 500})
     text = tally.report(d, tally.counties("台北,桃園市,高雄市"), TZ)
     assert text.startswith("🗳️ 開票進度 16:04")
-    assert "**臺北市**　開票率 10.0%（179／1,790 所）" in text
+    assert "**臺北市**　中選會開票率 10.0%（179／1,790 所）" in text
     lines = text.splitlines()
-    i = lines.index("**臺北市**　開票率 10.0%（179／1,790 所）")
-    assert lines[i + 1] == "蔣萬安　120,000 票　57.01%" and lines[i + 2].startswith("沈伯洋　90,000 票")
+    i = lines.index("**臺北市**　中選會開票率 10.0%（179／1,790 所）")
+    assert lines[i + 1] == "-# 票數來源：中選會"
+    assert lines[i + 2] == "🥇 第一名　蔣萬安　120,000 票　57.01%" and lines[i + 3].startswith("🥈 第二名　沈伯洋　90,000 票")
+    assert not lines[i + 4].startswith("🥉") and "第一名" not in text.split("**桃園市**")[1]   # 沒開出票：不排名
     assert "**桃園市**" in text and "**高雄市**" in text and "宜蘭縣" not in text
     assert "開票結束" not in text
 
@@ -44,7 +46,7 @@ def test_finished_and_elected():
     wanted = tally.counties("臺北市,桃園市,高雄市")
     assert tally.finished(tally.pick(d, wanted))
     text = tally.report(d, wanted, TZ)
-    assert "開票結束" in text and "蔣萬安　2 票　66.67% ✅ 當選" in text
+    assert "開票結束" in text and "🥇 第一名　蔣萬安　2 票　66.67% ✅ 當選" in text
     assert not tally.finished(tally.pick(DATA, wanted))
 
 
@@ -74,6 +76,8 @@ async def test_tick_sends_and_stops(monkeypatch):
             pass
 
         def get(self, url, headers=None):
+            if "datawrapper" in url:
+                raise botmod.aiohttp.ClientError("Yahoo 不通")    # 一邊抓不到：照樣用另一邊
             assert url == store.settings()["tally_url"]
             return Resp()
 
@@ -115,3 +119,26 @@ async def test_tick_sends_and_stops(monkeypatch):
     await botmod.ReminderBot._tally_tick(me)
     assert "開票結束" in sent[-1] and store.settings()["tally_channel"] == ""   # 全部開完：自動停
     assert botmod.DEPTH[next(iter(sorted(k for k in botmod.DEPTH if 100 <= k < 200)))] == botmod.NO_CHAIN_DEPTH
+
+
+YAHOO_CSV = (Path(__file__).parent / "fixture_dw_taipei.csv").read_text(encoding="utf-8")
+DW_REDIRECT = (Path(__file__).parent / "fixture_dw_redirect.html").read_text(encoding="utf-8")
+
+
+def test_parse_yahoo_and_version():
+    assert tally.dw_version(DW_REDIRECT) == "228"
+    rows = tally.parse_yahoo(YAHOO_CSV)
+    assert [(r["name"], r["tks"], r["tks_rate"]) for r in rows] == [("沈伯洋", 50277, 43.73), ("蔣萬安", 64701, 56.27)]
+    assert tally.yahoo_charts("臺北市=unnwd, 台中=abc") == {"臺北市": "unnwd", "臺中": "abc"}
+
+
+def test_merge_takes_larger_total():
+    yh = {"臺北市": tally.parse_yahoo(YAHOO_CSV)}
+    wanted = tally.counties("臺北市,桃園市")
+    text = tally.report(DATA, wanted, TZ, yh)                         # 中選會還是 0：用 Yahoo
+    assert "**臺北市**　中選會開票率 0.0%（0／1,790 所）\n-# 票數來源：Yahoo\n🥇 第一名　蔣萬安　64,701 票　56.27%\n🥈 第二名　沈伯洋" in text
+    assert "**桃園市**　中選會開票率 0.0%（0／1,479 所）\n-# 票數來源：中選會" in text
+    ahead = counted(DATA, "臺北市", 900, {"蔣萬安": 300000, "沈伯洋": 250000})   # 中選會超過 Yahoo：用中選會
+    assert "-# 票數來源：中選會\n🥇 第一名　蔣萬安　300,000 票" in tally.report(ahead, wanted, TZ, yh)
+    only_yahoo = tally.report({}, tally.counties("臺北市"), TZ, yh)    # 公視抓不到：只用 Yahoo
+    assert "**臺北市**　開票率 不明\n-# 票數來源：Yahoo" in only_yahoo

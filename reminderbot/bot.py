@@ -347,17 +347,32 @@ class ReminderBot(discord.Client):
         now = int(self.now().timestamp())
         if not force and now - int(self.store.get_meta("tally_last") or 0) < int(s["tally_minutes"]) * 60:
             return
-        try:
-            async with aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=20)) as session:
-                async with session.get(s["tally_url"], headers={"User-Agent": "Mozilla/5.0 (jvs bot)"}) as r:
-                    data = await r.json(content_type=None)
-        except (aiohttp.ClientError, asyncio.TimeoutError, ValueError) as e:
-            log.warning("開票資料抓不到：%s（下一分鐘再試）", e)
-            return
         wanted = tally.counties(s["tally_counties"])
+        charts = {k: v for k, v in tally.yahoo_charts(s.get("tally_yahoo", "")).items()
+                  if any(k.startswith(w) or w.startswith(k) for w in wanted)}
+        headers = {"User-Agent": "Mozilla/5.0 (jvs bot)"}
+        data, yahoo = {}, {}
+        async with aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=20)) as session:
+            async def get(url, as_json=False):
+                async with session.get(url, headers=headers) as r:
+                    return await (r.json(content_type=None) if as_json else r.text())
+            try:                                        # 中選會（公視）：有開票率
+                data = await get(s["tally_url"], as_json=True)
+            except (aiohttp.ClientError, asyncio.TimeoutError, ValueError) as e:
+                log.warning("公視開票資料抓不到：%s", e)
+            for county, chart in charts.items():        # Yahoo：只有前幾名的票數，常常比中選會快
+                try:
+                    version = tally.dw_version(await get(f"https://datawrapper.dwcdn.net/{chart}/"))
+                    if version:
+                        yahoo[county] = tally.parse_yahoo(await get(f"https://datawrapper.dwcdn.net/{chart}/{version}/dataset.csv"))
+                except (aiohttp.ClientError, asyncio.TimeoutError, ValueError) as e:
+                    log.warning("Yahoo %s 開票資料抓不到：%s", county, e)
+        if not data and not yahoo:
+            log.warning("開票資料都抓不到（下一分鐘再試）")
+            return
         self.store.set_meta("tally_last", now)
         channel = await self._channel(int(channel_id))
-        msg = await channel.send(tally.report(data, wanted, self.tz), allowed_mentions=NO_PINGS)
+        msg = await channel.send(tally.report(data, wanted, self.tz, yahoo), allowed_mentions=NO_PINGS)
         remember_depth(msg.id, NO_CHAIN_DEPTH)          # 回報內容不觸發任何 bot
         if tally.finished(tally.pick(data, wanted)):
             self.store.save_settings({"tally_channel": ""})   # 全部開完：報完最後一次就停
