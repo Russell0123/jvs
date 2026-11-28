@@ -67,6 +67,11 @@ DEFAULTS: dict = {
     "kaomoji_phrases": "(=^･ω･^=)\n(=①ω①=)\n(^・ω・^ )\nฅ^•ﻌ•^ฅ\n(=ↀωↀ=)\n(ﾐゝᆺ・ﾐ)\n/ᐠ｡ꞈ｡ᐟ\\\n(=´ᆺ`=)\n"
                        "ฅ(´・ω・`)ฅ\n(ΦωΦ)\n(=ＴェＴ=)\n(^・x・^)\n(=｀ω´=)\n/ᐠ - ˕ -マ\n(=^ ◡ ^=)",
     "stock_phrases": "雪豹庫存不夠了",
+    # 期間限定：開票回報（蔣寶）。頻道 ID 填了就開始，每 N 分鐘報一次，全部開完自動停
+    "tally_channel": "",
+    "tally_counties": "臺北市,桃園市,高雄市",
+    "tally_minutes": 15,
+    "tally_url": "https://news.pts.org.tw/projects/2026-election/api/public/election/2026/mayors",
     "puppet_anyone": True,           # 大家都能用 /jbao 說（關掉就只有主人）
     "gallery_anyone": True,          # 右鍵選單「加到圖庫」：大家都能加（關掉就只有主人）
     "yesno_phrases": "要\n要啊\n當然要\n再考慮看看\n先不要\n不要好了",
@@ -171,6 +176,10 @@ LABELS = {
     "yesno_phrases": "問要不要的回答",
     "kaomoji_phrases": "每張圖附的貓咪顏文字，一行一個隨機挑",
     "stock_phrases": "圖庫整輪都發過一次時，賈維斯在它的提醒頻道跟主人講的話",
+    "tally_channel": "回報到哪個頻道（頻道 ID；空白＝不回報）。在頻道打 /jbao 開票 開始 會自動填",
+    "tally_counties": "要報哪些縣市，用逗號分開",
+    "tally_minutes": "幾分鐘報一次",
+    "tally_url": "開票資料網址（公視開票網頁背後的 JSON）",
     "puppet_anyone": "大家都能用 /jbao 說 讓它講話（關掉就只有主人）",
     "gallery_anyone": "大家都能用右鍵選單把圖加進圖庫（關掉就只有主人）",
     "handoff_phrases": "被叫去做賈維斯會的事時回的話，後面會自動 @賈維斯，然後賈維斯接手。可以用 {任務}，例如「提醒」「天氣」",
@@ -272,6 +281,7 @@ REACTION_KEYS = ["auto_reactions"]
 # 轉介模式（蔣寶）只看得到這些
 RELAY_SETTING_GROUPS = [("功能", ["respond", "all_channels", "listen_bots", "self_loop", "puppet_anyone"]),
                         ("叫它", ["bot_names", "greet_words", "greet_rare_percent", "greet_image_percent", "task_words"]),
+                        ("開票回報", ["tally_channel", "tally_counties", "tally_minutes", "tally_url"]),
                         ("改暱稱", ["nick_rules"]), ("應聲蟲", ["echo_enabled", "echo_mode"])]
 GALLERY_SETTING_GROUPS = [("功能", ["respond", "all_channels", "gallery_anyone"])]
 GALLERY_REPLY_GROUPS = [("顏文字", ["kaomoji_phrases"]), ("圖庫整輪發完", ["stock_phrases"])]

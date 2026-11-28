@@ -14,7 +14,7 @@ import discord
 from discord import app_commands
 from discord.ext import tasks
 
-from . import images, weather
+from . import images, tally, weather
 from .emojis import unicode_emoji
 from .config import Config
 from .core import Assistant, Button, Edit, Handoff, Incoming, NeedWeather, PeerSay, Purge, React, Rename, Send, User
@@ -186,10 +186,12 @@ class ReminderBot(discord.Client):
         self.add_dynamic_items(CoreButton)
         self._setup_commands()
         self.tick.start()
+        self.tally_loop.start()
 
     async def close(self):
         """資料庫留著：設定網頁還要用，整支程式結束時才關（__main__）。"""
         self.tick.cancel()
+        self.tally_loop.cancel()
         await super().close()
 
     async def on_ready(self):
@@ -289,6 +291,14 @@ class ReminderBot(discord.Client):
         group = app_commands.Group(name=cmd, description=f"{who} 語錄")
 
         if puppet:
+            @group.command(name="開票", description="開票回報：在這個頻道開始或停止（每 15 分鐘報一次）")
+            @app_commands.describe(動作="開始、停止，或現在報一次")
+            @app_commands.choices(動作=[app_commands.Choice(name="開始", value="start"),
+                                       app_commands.Choice(name="停止", value="stop"),
+                                       app_commands.Choice(name="現在報一次", value="now")])
+            async def tally_cmd(interaction: discord.Interaction, 動作: app_commands.Choice[str]):
+                await self._tally_cmd(interaction, 動作.value)
+
             @group.command(name="說", description=f"讓{self.config.name}在這個頻道講一句話（別人看不到是誰叫的）")
             @app_commands.describe(內容="要講的話", 回覆="要回覆的訊息連結（選填）", 圖片="附一張圖（選填）")
             async def puppet_cmd(interaction: discord.Interaction, 內容: str, 回覆: str = "",
@@ -307,6 +317,51 @@ class ReminderBot(discord.Client):
         @self.tree.context_menu(name=f"{who} says")
         async def says_menu(interaction: discord.Interaction, message: discord.Message):
             await self._stark(interaction, message)
+
+    # ---------- 期間限定：開票回報 ----------
+    async def _tally_cmd(self, interaction: discord.Interaction, action: str):
+        if interaction.user.id != self.config.owner_id:
+            return await interaction.response.send_message("只有主人可以設定開票回報。", ephemeral=True)
+        if action == "stop":
+            self.store.save_settings({"tally_channel": ""})
+            return await interaction.response.send_message("開票回報停了。", ephemeral=True)
+        self.store.save_settings({"tally_channel": str(interaction.channel_id)})
+        self.store.set_meta("tally_last", 0)            # 馬上報第一次
+        self.store.set_meta("tally_done", None)
+        await interaction.response.send_message(
+            "好，在這個頻道回報開票，每 %s 分鐘一次。" % self.store.settings()["tally_minutes"], ephemeral=True)
+        await self._tally_tick(force=True)
+
+    @tasks.loop(seconds=60)
+    async def tally_loop(self):
+        try:
+            await self._tally_tick()
+        except Exception:
+            log.exception("開票回報失敗")
+
+    async def _tally_tick(self, force: bool = False):
+        s = self.store.settings()
+        channel_id = str(s.get("tally_channel") or "").strip()
+        if not channel_id.isdigit() or not self.is_ready():
+            return
+        now = int(self.now().timestamp())
+        if not force and now - int(self.store.get_meta("tally_last") or 0) < int(s["tally_minutes"]) * 60:
+            return
+        try:
+            async with aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=20)) as session:
+                async with session.get(s["tally_url"], headers={"User-Agent": "Mozilla/5.0 (jvs bot)"}) as r:
+                    data = await r.json(content_type=None)
+        except (aiohttp.ClientError, asyncio.TimeoutError, ValueError) as e:
+            log.warning("開票資料抓不到：%s（下一分鐘再試）", e)
+            return
+        wanted = tally.counties(s["tally_counties"])
+        self.store.set_meta("tally_last", now)
+        channel = await self._channel(int(channel_id))
+        msg = await channel.send(tally.report(data, wanted, self.tz), allowed_mentions=NO_PINGS)
+        remember_depth(msg.id, NO_CHAIN_DEPTH)          # 回報內容不觸發任何 bot
+        if tally.finished(tally.pick(data, wanted)):
+            self.store.save_settings({"tally_channel": ""})   # 全部開完：報完最後一次就停
+            log.info("開票全部開完，回報停止")
 
     async def _puppet(self, interaction: discord.Interaction, text: str, link: str = "",
                       upload: discord.Attachment | None = None):
