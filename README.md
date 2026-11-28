@@ -93,6 +93,8 @@ Discord 頻道 ──@jvs──▶ router（關鍵字分類）──▶ timepars
 - 在別人傳的圖片訊息上按右鍵 → 應用程式 → **加到雪豹圖庫**：那則訊息的圖（附件或圖片連結）都加進去，結果只有你看得到。預設大家都能加，「設定」可以改成只有主人
 - 防重複用圖片指紋：轉存、縮放、壓縮、換格式的同一張圖也認得出來，右鍵加圖和網頁上傳都會擋
 ## 部署
+想做一個自己的機器人？[docs/BUILD_YOUR_OWN_BOT.md](docs/BUILD_YOUR_OWN_BOT.md) 是可以直接貼給 Claude Code 的完整指令（主機、GitHub、設定網頁、一鍵更新、被叫就回應、自訂回覆）。
+
 照 **[docs/SETUP.md](docs/SETUP.md)** 一步一步做：Discord bot → 氣象署 key → Oracle 免費 VM → 一鍵安裝 → Cloudflare 保護設定頁。
 
 ## 測試台（不用連 Discord 就能試對話）
