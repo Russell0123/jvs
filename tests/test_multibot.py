@@ -35,9 +35,11 @@ def test_load_bots(tmp_path, monkeypatch):
     assert config.load_bots(main)[1].channel_ids == {1}                    # 沒填頻道就跟賈維斯一樣
 
 
-def jbao_core():
+def jbao_core(interject: bool = False):
     store = MemoryStore()
     seed_profile(store, "jbao")
+    if not interject:
+        store.save_settings({"random_percent": 0})      # 其他測試不要被隨機插話干擾
     return Assistant(store, TZ, owner_id=7), store
 
 
@@ -563,3 +565,33 @@ def test_puppet_open_to_everyone_by_default():
     old.save_settings({"puppet_anyone": False})
     seed_profile(old, "jbao")
     assert old.settings()["puppet_anyone"] is True
+
+
+def test_jbao_random_interject():
+    core, store = jbao_core(interject=True)
+    assert store.settings()["random_percent"] == 5 and store.settings()["random_cooldown"] == 8
+    pool = store.settings()["random_phrases"].splitlines()
+    core.set_images("stark", ["j.png"])
+    ming = User(8, "小明")
+
+    def say(mid, t=NOW, text="今天好熱", **kw):
+        return [a for a in core.handle(Incoming(ming, text, 1, mid, mentioned=False, **kw), t) if isinstance(a, Send)]
+    hits = [mid for mid in range(1, 2000) if say(mid, NOW + timedelta(hours=mid))]    # 每次隔很久，不受冷卻影響
+    assert 50 < len(hits) < 160                                                         # 大約 5%
+    store.set_meta("interject:1", None)
+    first = hits[0]
+    [r] = say(first)
+    assert r.text in pool and r.image == "stark/j.png" and r.reply_to is None           # 直接講，不回覆人
+    assert all(not say(m, NOW + timedelta(minutes=7)) for m in hits[1:20])              # 8 分鐘內不再插
+    assert say(hits[1], NOW + timedelta(minutes=9))                                     # 過了冷卻又可以
+    store.set_meta("interject:1", None)
+    assert not say(hits[2], NOW + timedelta(hours=1), from_bot=True)                    # bot 講話不插
+    store.set_meta("interject:1", None)
+    out = say(hits[3], NOW + timedelta(hours=2), text="蔣寶")                            # 已經在打招呼：不再插
+    assert len(out) == 1 and out[0].text not in pool
+    store.save_settings({"random_image": False})
+    store.set_meta("interject:1", None)
+    assert say(hits[4], NOW + timedelta(hours=3))[0].image == ""
+    store.save_settings({"random_percent": 0})
+    store.set_meta("interject:1", None)
+    assert not any(say(m, NOW + timedelta(hours=4)) for m in hits[:30])

@@ -75,6 +75,14 @@ DEFAULTS: dict = {
     # Yahoo 22 縣市開票圖表（Datawrapper 代號，取自 Yahoo 開票專題的嵌入頁）
     "tally_yahoo": "臺北市=unnwd,新北市=4S1Xm,桃園市=thVRm,臺中市=Y7V9m,臺南市=lSWWG,高雄市=zPHdH,基隆市=jsgT5,新竹市=bOcyI,新竹縣=0EaYx,苗栗縣=BLLJ8,彰化縣=QVGAS,南投縣=RAkcH,雲林縣=R4sFB,嘉義市=ZKMWL,嘉義縣=kXTql,屏東縣=9vTga,宜蘭縣=EmqZ8,花蓮縣=hcIje,臺東縣=ryVCK,澎湖縣=Vr4QP,金門縣=FLtpv,連江縣=Gm1nO",
     "puppet_anyone": True,           # 大家都能用 /jbao 說（關掉就只有主人）
+    # 隨機插話：有人講話時有幾 % 機率跳出來講一句（同一個頻道冷卻幾分鐘），附 says 圖庫的圖
+    "random_percent": 0,
+    "random_cooldown": 8,
+    "random_image": True,
+    "random_phrases": "你還真的是不了解市政\n我們一直都是有問必答\n這也是一次包裝與本質之間的選擇\n"
+                      "從來沒有感受到臺灣甚至臺北的選民會變成這麼的不理性\n高鐵都喜歡靠走道，還是靠窗？我喜歡靠著你\n"
+                      "烤肉你都先烤什麼？我都先考慮你\n這是我對台北市民的承諾。我們會持續溝通、持續追蹤、持續改善，讓台北真正有感。\n"
+                      "我剛回答完問題，我要回去了\n生生有鮮乳，我負責哺乳\n我的免疫體位是包皮過長",
     "gallery_anyone": True,          # 右鍵選單「加到圖庫」：大家都能加（關掉就只有主人）
     "yesno_phrases": "要\n要啊\n當然要\n再考慮看看\n先不要\n不要好了",
     "greet_phrases": "嘿\n提到我嗎？\n？\n您好\n咪嗚\n{時段}，{名字}\n{時段}～外面{天氣}",
@@ -183,6 +191,10 @@ LABELS = {
     "tally_minutes": "幾分鐘報一次",
     "tally_url": "開票資料網址（公視開票網頁背後的 JSON，中選會的數字）",
     "tally_yahoo": "Yahoo 開票圖表：縣市=Datawrapper 圖表代號，逗號分開。每個縣市跟中選會比，票數多的為準；空白＝不用 Yahoo",
+    "random_percent": "有人講話時跳出來插一句的機率 %（0 = 不插話）",
+    "random_cooldown": "插話後同一個頻道幾分鐘內不再插",
+    "random_image": "插話時附 says 圖庫的圖",
+    "random_phrases": "插話的句子，一行一句隨機挑",
     "puppet_anyone": "大家都能用 /jbao 說 讓它講話（關掉就只有主人）",
     "gallery_anyone": "大家都能用右鍵選單把圖加進圖庫（關掉就只有主人）",
     "handoff_phrases": "被叫去做賈維斯會的事時回的話，後面會自動 @賈維斯，然後賈維斯接手。可以用 {任務}，例如「提醒」「天氣」",
@@ -284,6 +296,7 @@ REACTION_KEYS = ["auto_reactions"]
 # 轉介模式（蔣寶）只看得到這些
 RELAY_SETTING_GROUPS = [("功能", ["respond", "all_channels", "listen_bots", "self_loop", "puppet_anyone"]),
                         ("叫它", ["bot_names", "greet_words", "greet_rare_percent", "greet_image_percent", "task_words"]),
+                        ("隨機插話", ["random_percent", "random_cooldown", "random_image", "random_phrases"]),
                         ("開票回報", ["tally_channel", "tally_counties", "tally_minutes", "tally_url", "tally_yahoo"]),
                         ("改暱稱", ["nick_rules"]), ("應聲蟲", ["echo_enabled", "echo_mode"])]
 GALLERY_SETTING_GROUPS = [("功能", ["respond", "all_channels", "gallery_anyone"])]
@@ -410,6 +423,7 @@ PROFILE_SEEDS: dict[str, list[dict]] = {
         {"self_loop": 10},
         {"puppet_anyone": True},
         {"tally_minutes": 10},
+        {"random_percent": 5},
         {"tally_yahoo": "臺北市=unnwd,新北市=4S1Xm,桃園市=thVRm,臺中市=Y7V9m,臺南市=lSWWG,高雄市=zPHdH,基隆市=jsgT5,新竹市=bOcyI,新竹縣=0EaYx,苗栗縣=BLLJ8,彰化縣=QVGAS,南投縣=RAkcH,雲林縣=R4sFB,嘉義市=ZKMWL,嘉義縣=kXTql,屏東縣=9vTga,宜蘭縣=EmqZ8,花蓮縣=hcIje,臺東縣=ryVCK,澎湖縣=Vr4QP,金門縣=FLtpv,連江縣=Gm1nO"},
     ],
 }

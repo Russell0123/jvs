@@ -308,12 +308,12 @@ class ReminderBot(discord.Client):
                 await self._puppet(interaction, 內容, 回覆, 圖片)
 
         @group.command(name="says", description=f"{self.config.name}拿 {who} 的圖回覆某則訊息")
-        @app_commands.describe(圖片="附一張圖（不放就不附）" if puppet else "換一張圖（不放就用預設的）",
+        @app_commands.describe(圖片="換一張圖（不放就用 says 圖庫的）",
                                訊息="要回的訊息連結（不填就" + ("直接貼、不回覆人）" if puppet else "回頻道裡最新一則別人的訊息）"),
                                文字="順便說一句")
         async def says_cmd(interaction: discord.Interaction, 圖片: discord.Attachment | None = None,
                            訊息: str = "", 文字: str = ""):
-            await self._stark(interaction, None, 圖片, 訊息, 文字, reply_latest=not puppet, default_image=not puppet)
+            await self._stark(interaction, None, 圖片, 訊息, 文字, reply_latest=not puppet)
         self.tree.add_command(group)
 
         @self.tree.context_menu(name=f"{who} says")

@@ -467,7 +467,26 @@ class Assistant:
         if rule:
             self.last_intent = self.last_intent or Intent("rule", text=rule["name"])
             out += self._rule_reply(rule, msg, now, s)
+        if not any(isinstance(a, Send) for a in out):         # 這則沒回別的話，才有機會隨機插一句
+            out += self._interject(msg, now, s)
         return out
+
+    def _interject(self, msg: Incoming, now: datetime, s: dict) -> list:
+        """隨機插話：人講話時有 random_percent % 機率講一句（同頻道冷卻 random_cooldown 分鐘），附 says 圖庫的圖。"""
+        if msg.from_bot or float(s.get("random_percent") or 0) <= 0:
+            return []
+        rng = random.Random((msg.message_id or int(now.timestamp())) * 7919 + 17)
+        if rng.random() * 100 >= float(s["random_percent"]):
+            return []
+        key = f"interject:{msg.channel_id}"
+        if now.timestamp() - (self.store.get_meta(key) or 0) < float(s["random_cooldown"]) * 60:
+            return []
+        self.store.set_meta(key, int(now.timestamp()))
+        line = self.phrase(s, "random_phrases", rng)
+        imgs = self.images("stark") if s.get("random_image") else []
+        image = f"stark/{rng.choice(imgs)}" if imgs else (self.says_fallback if s.get("random_image") else "")
+        self.last_intent = Intent("interject", text=line)
+        return [Send(msg.channel_id, line, image=image)] if line or image else []
 
     def reactions(self, msg: Incoming, s: dict) -> list:
         """設定「自動按表符」：去掉空白、標點、@ 之後比對關鍵字。"""
