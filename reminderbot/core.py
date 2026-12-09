@@ -471,9 +471,20 @@ class Assistant:
             out += self._interject(msg, now, s)
         return out
 
+    def muted(self, channel_id: int) -> bool:
+        return channel_id in (self.store.get_meta("muted_channels") or [])
+
+    def toggle_mute(self, channel_id: int) -> bool:
+        """/jbao shut：切換這個頻道「不准自己講話」，回切換後是不是閉嘴中。"""
+        chans = list(self.store.get_meta("muted_channels") or [])
+        now_muted = channel_id not in chans
+        chans = chans + [channel_id] if now_muted else [c for c in chans if c != channel_id]
+        self.store.set_meta("muted_channels", chans)
+        return now_muted
+
     def _interject(self, msg: Incoming, now: datetime, s: dict) -> list:
         """隨機插話：人講話時有 random_percent % 機率講一句（同頻道冷卻 random_cooldown 分鐘），附 says 圖庫的圖。"""
-        if msg.from_bot or float(s.get("random_percent") or 0) <= 0:
+        if msg.from_bot or float(s.get("random_percent") or 0) <= 0 or self.muted(msg.channel_id):
             return []
         rng = random.Random((msg.message_id or int(now.timestamp())) * 7919 + 17)
         if rng.random() * 100 >= float(s["random_percent"]):
@@ -502,6 +513,8 @@ class Assistant:
     def _rule_for(self, msg: Incoming, now: datetime, s: dict) -> dict | None:
         text = re.sub(r"<@[!&]?\d+>", " ", msg.text).strip()
         called = msg.mentioned or bool(re.search(self._names_re(s), text, re.I))
+        if self.muted(msg.channel_id) and (not called or msg.from_bot):
+            return None                     # 這個頻道被 /jbao shut：沒人叫它就不自己講話
         clean = self._strip_call(text, s) if called else text
         has_task = None
         for r in rules.load(self.store):

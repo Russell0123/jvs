@@ -595,3 +595,45 @@ def test_jbao_random_interject():
     store.save_settings({"random_percent": 0})
     store.set_meta("interject:1", None)
     assert not any(say(m, NOW + timedelta(hours=4)) for m in hits[:30])
+
+
+def test_jbao_shut_channel():
+    """/jbao shut：這個頻道不准自己講話（插話、不用叫的規則、自己接自己），叫他還是會回；再打一次恢復。"""
+    core, store = jbao_core(interject=True)
+    store.save_settings({"random_percent": 100, "random_cooldown": 0})
+    rule, _ = rules.from_form({"name": "沈", "on": "on", "call": "no", "words": "沈伯洋", "replies": "捲髮", "mode": "replace",
+                               "bots": "loop"}, 9)
+    rules.save(store, [rule])
+    ming = User(8, "小明")
+
+    def sends(text, mid, ch=1, **kw):
+        return [a for a in core.handle(Incoming(ming, text, ch, mid, mentioned=False, **kw), NOW) if isinstance(a, Send)]
+    assert sends("今天好熱", 1)                                   # 還沒關：會插話
+    assert core.toggle_mute(1) is True
+    assert sends("今天好熱", 2) == []                             # 不插話
+    assert sends("沈伯洋", 3) == []                               # 不用叫的規則不觸發
+    assert sends("沈伯洋", 4, from_bot=True) == []                # 自己講的也不接
+    assert sends("蔣寶", 5)                                       # 叫他還是會回
+    assert sends("蔣寶說沈伯洋", 6)[0].text == "沈伯洋"            # 應聲蟲是叫他，照樣講
+    assert sends("今天好熱", 7, ch=2)                             # 只關這個頻道
+    assert core.toggle_mute(1) is False                           # 再打一次：恢復
+    assert sends("沈伯洋", 8)[0].text == "捲髮"
+
+
+async def test_shut_command_owner_only():
+    from reminderbot.bot import ReminderBot
+    core, store = jbao_core()
+    said = []
+
+    async def respond(text, ephemeral=False, **kw):
+        said.append((text, ephemeral))
+    me = SimpleNamespace(core=core, config=SimpleNamespace(owner_id=7, name="蔣寶", key="jbao"))
+
+    def inter(uid):
+        return SimpleNamespace(user=SimpleNamespace(id=uid), channel_id=1, response=SimpleNamespace(send_message=respond))
+    await ReminderBot._shut(me, inter(8))
+    assert said[-1] == ("只有主人可以用。", True) and not core.muted(1)
+    await ReminderBot._shut(me, inter(7))
+    assert said[-1][0].startswith("🤐") and said[-1][1] and core.muted(1)
+    await ReminderBot._shut(me, inter(7))
+    assert said[-1][0].startswith("🗣️") and not core.muted(1)

@@ -301,6 +301,10 @@ class ReminderBot(discord.Client):
             async def tally_cmd(interaction: discord.Interaction, 動作: app_commands.Choice[str]):
                 await self._tally_cmd(interaction, 動作.value)
 
+            @group.command(name="shut", description=f"讓{self.config.name}在這個頻道不准自己講話（再打一次就恢復）")
+            async def shut_cmd(interaction: discord.Interaction):
+                await self._shut(interaction)
+
             @group.command(name="說", description=f"讓{self.config.name}在這個頻道講一句話（別人看不到是誰叫的）")
             @app_commands.describe(內容="要講的話", 回覆="要回覆的訊息連結（選填）", 圖片="附一張圖（選填）")
             async def puppet_cmd(interaction: discord.Interaction, 內容: str, 回覆: str = "",
@@ -402,6 +406,17 @@ class ReminderBot(discord.Client):
         else:
             msg = await (await self._channel(a.channel_id)).send(text, allowed_mentions=NO_PINGS)
         remember_depth(msg.id, NO_CHAIN_DEPTH)
+
+    async def _shut(self, interaction: discord.Interaction):
+        """/jbao shut：這個頻道裡不准自己講話（隨機插話、不用叫的自訂回覆、自己接自己）；叫它還是會回。"""
+        if interaction.user.id != self.config.owner_id:
+            return await interaction.response.send_message("只有主人可以用。", ephemeral=True)
+        name = self.config.name
+        if self.core.toggle_mute(interaction.channel_id or 0):
+            text = f"🤐 {name}在這個頻道閉嘴了：不會自己插話、不會被關鍵字觸發，叫他還是會回。再打一次 /{self.config.key} shut 就恢復。"
+        else:
+            text = f"🗣️ {name}在這個頻道可以自己講話了。"
+        await interaction.response.send_message(text, ephemeral=True)
 
     async def _puppet(self, interaction: discord.Interaction, text: str, link: str = "",
                       upload: discord.Attachment | None = None):
