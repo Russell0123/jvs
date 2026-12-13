@@ -4,8 +4,10 @@ from __future__ import annotations
 import base64
 import contextvars
 import hmac
+import json
 import logging
 import re
+import secrets
 from datetime import datetime
 from html import escape
 from urllib.parse import urlencode, urlparse
@@ -224,6 +226,15 @@ def make_app(bots) -> web.Application:
     async def guarded(request: web.Request, handler):
         if request.path == "/healthz":       # 更新程式時確認服務活著用，不用帳密（只回 bot 有沒有連上）
             return await handler(request)
+        if re.fullmatch(r"(/b/[a-z0-9_]+)?/api/reminders", request.path):
+            # 外部唯讀 API：不用網頁帳密，改用 token（網址 ?token= 或 Authorization: Bearer）
+            if request.method != "GET":
+                return web.json_response({"error": "唯讀"}, status=405)
+            want = bot.store.get_meta("api_token") or ""
+            got = request.query.get("token") or request.headers.get("Authorization", "").removeprefix("Bearer ").strip()
+            if not want or not got or not hmac.compare_digest(got, want):
+                return web.json_response({"error": "token 不對"}, status=401)
+            return await handler(request)
         if cfg.admin_email:
             email = request.headers.get("Cf-Access-Authenticated-User-Email", "").lower()
             if email != cfg.admin_email:
@@ -288,8 +299,56 @@ def make_app(bots) -> web.Application:
         return sorted(c for c in found if c not in codes and c not in NO_IMAGE)
 
     async def settings_page(request: web.Request):
-        msg = {"saved": "✅ 已儲存", "weather": "✅ 已貼到頻道"}.get(request.query.get("ok", ""), "")
-        return form_page("settings", msg)
+        msg = {"saved": "✅ 已儲存", "weather": "✅ 已貼到頻道", "token": "✅ 換了新的 token，舊的已經失效"
+               }.get(request.query.get("ok", ""), "")
+        return form_page("settings", msg, extra=api_section())
+
+    # ---------- 外部唯讀 API：讓別的程式（例如 Duet 的排程）讀提醒 ----------
+    def api_token() -> str:
+        token = bot.store.get_meta("api_token")
+        if not token:
+            token = secrets.token_urlsafe(24)
+            bot.store.set_meta("api_token", token)
+        return token
+
+    def api_section() -> str:
+        if bot.store.settings().get("persona", "assistant") != "assistant":
+            return ""
+        base = (cfg.public_url or "").rstrip("/") + NAV.get()["prefix"]
+        url = f"{base}/api/reminders?token={api_token()}"
+        return ("<section id='api'><h2>🔑 外部讀取提醒（唯讀 API）</h2>"
+                "<p class='tag'>給別的程式（例如 Duet 的排程）讀目前的提醒用：回傳 JSON，列出待提醒、已響還沒完成、"
+                "最近 7 天完成的提醒。只能讀、不能改。網址裡的 token 就是密碼，只給信任的程式，不要貼到公開的地方。</p>"
+                f"<label>網址</label><input type='text' readonly value='{escape(url, quote=True)}' onclick='this.select()'>"
+                "<form method='post' action='/api/token' style='margin-top:10px' "
+                "onsubmit=\"return confirm('換一個新的 token？舊網址會立刻失效。')\">"
+                "<button class='ghost small'>重新產生 token</button></form></section>")
+
+    async def api_token_reset(request: web.Request):
+        bot.store.set_meta("api_token", secrets.token_urlsafe(24))
+        raise web.HTTPSeeOther("/?ok=token#api")
+
+    async def api_reminders(request: web.Request):
+        now = int(datetime.now(bot.tz).timestamp())
+
+        def iso(ts):
+            return datetime.fromtimestamp(ts, bot.tz).isoformat() if ts else None
+
+        def item(r):
+            return {"id": r["id"], "kind": r["kind"], "text": r["text"], "status": r["status"],
+                    "due_at": iso(r["due_at"]), "created_at": iso(r["created_at"]), "fired_at": iso(r.get("fired_at")),
+                    "repeat": timeparse.describe_repeat(r["repeat"]) if r.get("repeat") else None,
+                    "targets": r["targets"], "creator_id": r["creator_id"]}
+        rems = bot.store.all_reminders(("pending", "fired", "done"), limit=1000)
+        week = now - 7 * 86400
+        return web.json_response({
+            "bot": bot.config.key, "timezone": str(bot.tz), "generated_at": iso(now),
+            "pending": [item(r) for r in sorted((r for r in rems if r["status"] == "pending"), key=lambda r: r["due_at"])],
+            "fired_not_done": [item(r) for r in rems if r["status"] == "fired"],
+            "recent_done": [item(r) for r in sorted((r for r in rems if r["status"] == "done"
+                                                     and (r.get("fired_at") or r["due_at"]) >= week),
+                                                    key=lambda r: -(r.get("fired_at") or r["due_at"]))],
+        }, dumps=lambda o: json.dumps(o, ensure_ascii=False))
 
     async def replies_page(request: web.Request):
         q = request.query
@@ -826,6 +885,7 @@ def make_app(bots) -> web.Application:
         web.get("/logic", logic_page), web.get("/update", update_page), web.post("/update", update_start),
         web.get("/update.json", update_json), web.get("/reactions", reactions_page), web.post("/reactions", save_reactions),
         web.post("/reactions/reset", reset_reactions),
+        web.get("/api/reminders", api_reminders), web.post("/api/token", api_token_reset),
     ]
     for pre in prefixes.values():
         for r in routes:
