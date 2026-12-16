@@ -14,7 +14,7 @@ from urllib.parse import urlencode, urlparse
 
 from aiohttp import web
 
-from . import food, images, rules, timeparse, updater
+from . import food, hoststatus, images, rules, timeparse, updater
 from .explain import describe, rules as logic_rules
 from .core import IMG_TOKEN, NO_IMAGE
 from .router import route
@@ -114,10 +114,10 @@ details>summary{list-style:none}details>summary::-webkit-details-marker{display:
 NAV_ITEMS = [("記憶", [("reminders", "/reminders", "提醒"), ("notes", "/notes", "清單")]),
              ("回覆", [("replies", "/replies", "預設回覆"), ("rules", "/rules", "自訂回覆"), ("food", "/food", "吃什麼"),
                      ("reactions", "/reactions", "表情符號")]),
-             ("設定", [("settings", "/", "設定"), ("logic", "/logic", "判斷")])]
+             ("設定", [("settings", "/", "設定"), ("logic", "/logic", "判斷"), ("host", "/host", "主機狀態")])]
 
 # 蔣寶（轉介）、雪豹（圖庫）只用到這些頁
-PERSONA_PAGES = {"relay": {"replies", "rules", "reactions", "settings"}, "gallery": {"replies", "settings"}}
+PERSONA_PAGES = {"relay": {"replies", "rules", "reactions", "settings", "host"}, "gallery": {"replies", "settings", "host"}}
 
 PAGE_JS = """<script>
 (() => {
@@ -861,6 +861,40 @@ def make_app(bots) -> web.Application:
             "newer": bool(new and cur.get("commit") and new["commit"] != cur["commit"]),
             "running": updater.running(data), "last_ok": st.get("ok"), "last": st.get("message")})
 
+    # ---------- 主機狀態：記憶體、CPU、架構、硬碟（只讀） ----------
+    async def host_page(request: web.Request):
+        info = hoststatus.collect(str(data))
+        shape = await hoststatus.oracle_shape()
+        ok, verdict = hoststatus.browser_verdict(info)
+        mem, disk = info["mem"], info["disk"]
+
+        def mb(v):
+            return "?" if v is None else (f"{v / 1024:.1f} GB" if v >= 1024 else f"{v} MB")
+        rows = []
+        if shape:
+            rows.append(("Oracle 機型", f"{shape.get('shape')}（{shape.get('ocpus')} OCPU、{shape.get('memory_gb')} GB）"
+                                       f"・區域 {shape.get('region')}"))
+        rows += [
+            ("記憶體", f"總共 {mb(mem.get('total'))}，現在可用 {mb(mem.get('available'))}"),
+            ("swap（硬碟當記憶體用）", f"{mb(mem.get('swap_total'))}，剩 {mb(mem.get('swap_free'))}"),
+            ("CPU", f"{info['cpus']} 核 {info['cpu_model']}"),
+            ("架構", hoststatus.arch_label(info["machine"])),
+            ("硬碟", f"總共 {mb(disk['total'])}，剩 {mb(disk['free'])}" if disk else "看不到"),
+            ("系統", f"{info['os']}・核心 {info['kernel']}・Python {info['python']}"),
+            ("負載（1／5／15 分鐘）", " / ".join(f"{x:.2f}" for x in info["load"]) if info["load"] else "看不到"),
+            ("開機多久", f"{info['uptime'] // 86400} 天 {info['uptime'] % 86400 // 3600} 小時" if info["uptime"] else "?"),
+            ("bot 程式用的記憶體", mb(info["bot_rss"])),
+        ]
+        table = "".join(f"<tr><th>{escape(k)}</th><td>{escape(str(v))}</td></tr>" for k, v in rows)
+        report = hoststatus.text_report(info, shape)
+        body = (f"<section><h2>主機規格</h2><div class='flash{'' if ok else ' err'}'>{'✅' if ok else '⚠️'} "
+                f"{escape(verdict)}</div><div class='wrap'><table>{table}</table></div></section>"
+                "<section><h2>複製給 Claude</h2><p class='tag'>按「複製」再貼到對話裡就好。</p>"
+                f"<textarea id='hostreport' readonly rows='10'>{escape(report)}</textarea><div class='btnrow'>"
+                "<button type='button' onclick=\"const t=document.getElementById('hostreport');t.select();"
+                "navigator.clipboard.writeText(t.value).then(()=>this.textContent='已複製')\">複製</button></div></section>")
+        return page("主機狀態", "host", body)
+
     async def health(request: web.Request):
         return web.json_response({"ok": True, "discord_ready": bots[0].is_ready(),
                                   "bots": {b.config.key: b.is_ready() for b in bots}})
@@ -886,6 +920,7 @@ def make_app(bots) -> web.Application:
         web.get("/update.json", update_json), web.get("/reactions", reactions_page), web.post("/reactions", save_reactions),
         web.post("/reactions/reset", reset_reactions),
         web.get("/api/reminders", api_reminders), web.post("/api/token", api_token_reset),
+        web.get("/host", host_page),
     ]
     for pre in prefixes.values():
         for r in routes:

@@ -65,6 +65,7 @@ Discord 頻道 ──@jvs──▶ router（關鍵字分類）──▶ timepars
   - 叫它時句子有「幫我／給我／教我／能不能」（「設定 → 叫它」可改）就算要它做事：賈維斯做得到就做，做不到用「聽不懂」那組回
   - **外部讀取提醒（唯讀 API）**：設定頁最下面有一個帶 token 的網址，回傳 JSON（待提醒、已響未完成、最近 7 天完成）。只能讀不能改，token 存在主機上、不在 GitHub，可以一鍵重新產生
   - **判斷**：bot 怎麼判斷一句話（依順序列出規則和關鍵字），可以試一句
+  - **主機狀態**：主機的記憶體、CPU、架構（Intel／AMD 或 ARM）、硬碟、系統、Oracle 機型，並判斷夠不夠跑瀏覽器連接器；下面有一段可以一鍵複製的文字
 - **一鍵更新**（右上角）：主機跑的版本、GitHub 上最新的版本；按下去就 git pull → 檢查 → 安裝 → 確認服務正常，新版起不來會自動退回上一版（詳見 [docs/SETUP.md](docs/SETUP.md#之後更新程式在設定網頁按一下)）
 
 ## 好幾個 bot
@@ -127,6 +128,7 @@ cp .env.example .env   # 填 DISCORD_TOKEN、CHANNEL_IDS
 | `reminderbot/core.py` | 核心邏輯：收訊息、按按鈕、時間到 → 要做的動作（不碰 Discord） |
 | `reminderbot/bot.py` | Discord 轉接層：把 Discord 事件交給 core、把動作送回 Discord |
 | `reminderbot/web.py` | 設定網頁 |
+| `reminderbot/hoststatus.py` | 設定網頁的「主機狀態」（只讀 /proc） |
 | `reminderbot/settings.py` | 可調整的設定與預設值 |
 | `reminderbot/weather.py` | 中央氣象署 F-C0032-001 |
 | `reminderbot/store.py` | 資料存取（SQLite 正式用、記憶體版給測試台） |
